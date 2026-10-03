@@ -1,0 +1,25 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  @apply bg-background text-text-primary font-body text-body antialiased;
+}
+
+h1, h2, h3, h4 {
+  @apply font-display;
+}
+
+/* Tiptap editor */
+.ProseMirror {
+  @apply outline-none min-h-[160px] text-body;
+}
+.ProseMirror p.is-editor-empty:first-child::before {
+  content: attr(data-placeholder);
+  @apply text-text-secondary float-left h-0 pointer-events-none;
+}
+.ProseMirror h2 { @apply text-h4 font-display mt-3 mb-1; }
+.ProseMirror h3 { @apply text-body-lg font-semibold mt-2 mb-1; }
+.ProseMirror ul { @apply list-disc pl-5; }
+.ProseMirror ol { @apply list-decimal pl-5; }
+.ProseMirror a { @apply text-primary underline; }
