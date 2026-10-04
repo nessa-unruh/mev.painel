@@ -196,23 +196,10 @@ export default function PlanoForm() {
 
   async function save() {
     setSaving(true)
-    const price_cents = Math.round(parseDecimal(form.price) * 100)
-    const annualDiscount = parseDecimal(form.annual_discount_percent)
-    const annualPriceCents = !form.annual_enabled
-      ? null
-      : form.annual_pricing_mode === 'discount'
-        ? Math.max(0, Math.round(price_cents * 12 * (1 - annualDiscount / 100)))
-        : Math.round(parseDecimal(form.annual_price) * 100)
 
-    if (form.annual_enabled && form.annual_pricing_mode === 'discount' && (annualDiscount < 0 || annualDiscount > 100)) {
+    if (!isNew && form.annual_enabled && plan?.annual_price_cents == null) {
       setSaving(false)
-      toast('error', 'Informe um desconto anual entre 0% e 100%')
-      return
-    }
-
-    if (form.annual_enabled && form.annual_pricing_mode === 'fixed' && (annualPriceCents ?? 0) <= 0) {
-      setSaving(false)
-      toast('error', 'Informe o valor da assinatura anual')
+      toast('error', 'Este plano não possui um valor anual fixo configurado')
       return
     }
 
@@ -225,17 +212,11 @@ export default function PlanoForm() {
       .filter((feature) => feature.label)
     const permissions = Object.fromEntries(features.map((feature) => [feature.key, feature.enabled]))
 
-    const payload = {
-      name: form.name,
-      slug: form.slug || form.name.toLowerCase().replace(/\s+/g, '-'),
+    const editablePayload = {
+      slug: form.slug || plan?.slug || form.name.toLowerCase().replace(/\s+/g, '-'),
       description: form.description || null,
       image_url: form.image_url || null,
-      price_cents,
-      billing_period: form.billing_period,
       annual_enabled: form.annual_enabled,
-      annual_pricing_mode: form.annual_enabled ? form.annual_pricing_mode : null,
-      annual_price_cents: annualPriceCents,
-      annual_discount_percent: form.annual_enabled && form.annual_pricing_mode === 'discount' ? annualDiscount : null,
       active: form.active,
       permissions,
       features,
@@ -243,8 +224,8 @@ export default function PlanoForm() {
     }
 
     const result = isNew
-      ? await supabase.from('plans').insert(payload).select('id').single()
-      : await supabase.from('plans').update(payload).eq('id', id!).select('id').single()
+      ? { error: new Error('A criação de planos está desativada pela integração de pagamento'), data: null }
+      : await supabase.from('plans').update(editablePayload).eq('id', id!).select('id').single()
 
     setSaving(false)
 
@@ -284,11 +265,19 @@ export default function PlanoForm() {
       />
       <h1 className="text-h2 font-display">{title}</h1>
 
+      {!isNew && (
+        <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-small text-amber-800">
+          Nome, periodicidade e valores mensal/anual são fixos pela integração de pagamento. Os demais campos podem ser editados.
+        </div>
+      )}
+
       <div className="rounded-md border border-border bg-surface p-4 shadow-xs flex flex-col gap-4">
         <Input
           label="Nome"
           value={form.name}
           onChange={(e) => setForm({ ...form, name: e.target.value })}
+          disabled={!isNew}
+          hint={!isNew ? 'Nome fixo pela integração de pagamento' : undefined}
         />
         <Input
           label="Slug"
@@ -315,12 +304,15 @@ export default function PlanoForm() {
             placeholder="29,90"
             value={form.price}
             onChange={(e) => setForm({ ...form, price: e.target.value })}
+            disabled={!isNew}
+            hint={!isNew ? 'Valor fixo' : undefined}
           />
           <Select
             label="Periodicidade"
             value={form.billing_period}
             onChange={(e) => setForm({ ...form, billing_period: e.target.value })}
             options={BILLING_OPTIONS}
+            disabled={!isNew}
           />
           <Select
             label="Status"
@@ -348,6 +340,7 @@ export default function PlanoForm() {
                   value={form.annual_pricing_mode}
                   onChange={(e) => setForm({ ...form, annual_pricing_mode: e.target.value })}
                   options={ANNUAL_PRICING_OPTIONS}
+                  disabled={!isNew}
                 />
                 {form.annual_pricing_mode === 'fixed' ? (
                   <Input
@@ -355,6 +348,8 @@ export default function PlanoForm() {
                     placeholder="299,00"
                     value={form.annual_price}
                     onChange={(e) => setForm({ ...form, annual_price: e.target.value })}
+                    disabled={!isNew}
+                    hint={!isNew ? 'Valor fixo' : undefined}
                   />
                 ) : (
                   <Input
@@ -362,6 +357,8 @@ export default function PlanoForm() {
                     placeholder="10"
                     value={form.annual_discount_percent}
                     onChange={(e) => setForm({ ...form, annual_discount_percent: e.target.value })}
+                    disabled={!isNew}
+                    hint={!isNew ? 'Valor fixo' : undefined}
                   />
                 )}
               </div>

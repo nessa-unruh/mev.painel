@@ -1,16 +1,10 @@
-import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Plus } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
 import { supabase } from '@/lib/supabase'
 import { fmtCurrency } from '@/lib/format'
-import { logActivity } from '@/lib/activityLog'
 import { DataTable, Column } from '@/components/ui/DataTable'
 import { Badge } from '@/components/ui/Badge'
-import { Button } from '@/components/ui/Button'
 import { Breadcrumb } from '@/components/ui/Breadcrumb'
-import { ConfirmModal } from '@/components/ui/Modal'
-import { useToast } from '@/components/ui/Toast'
 import type { Plan } from '@/types'
 
 function enabledFeatureCount(plan: Plan) {
@@ -21,10 +15,7 @@ function enabledFeatureCount(plan: Plan) {
 }
 
 export default function Planos() {
-  const qc = useQueryClient()
   const navigate = useNavigate()
-  const { toast } = useToast()
-  const [toDelete, setToDelete] = useState<Plan | null>(null)
 
   const { data: rows = [], isLoading } = useQuery({
     queryKey: ['plans'],
@@ -32,16 +23,6 @@ export default function Planos() {
       const { data } = await supabase.from('plans').select('*').order('price_cents')
       return (data ?? []) as Plan[]
     },
-  })
-
-  const del = useMutation({
-    mutationFn: async (p: Plan) => {
-      const { error } = await supabase.from('plans').delete().eq('id', p.id)
-      if (error) throw error
-      await logActivity('plans', p.id, 'delete', { name: p.name })
-    },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['plans'] }); toast('success', 'Plano excluído') },
-    onError: (e) => toast('error', `Erro: ${e.message}`),
   })
 
   const columns: Column<Plan>[] = [
@@ -76,24 +57,17 @@ export default function Planos() {
   return (
     <div className="flex flex-col gap-3">
       <Breadcrumb items={[{ label: 'Assinaturas', to: '/assinaturas' }, { label: 'Planos' }]} />
-      <div className="flex items-center justify-between">
+      <div>
         <h1 className="text-h2 font-display">Planos</h1>
-        <Button iconLeft={<Plus size={16} />} onClick={() => navigate('/assinaturas/planos/novo')}>Novo plano</Button>
+        <p className="mt-1 text-small text-text-secondary">
+          Planos fixos vinculados à integração de pagamento. A criação e exclusão estão desativadas.
+        </p>
       </div>
       <DataTable
         columns={columns} rows={rows} rowKey={(r) => r.id} loading={isLoading}
         actions={[
           { label: 'Editar', onClick: (r) => navigate(`/assinaturas/planos/${r.id}/editar`) },
-          { label: 'Excluir', danger: true, onClick: (r) => setToDelete(r) },
         ]}
-      />
-
-      <ConfirmModal
-        open={!!toDelete}
-        onClose={() => setToDelete(null)}
-        onConfirm={() => { if (toDelete) del.mutate(toDelete); setToDelete(null) }}
-        message={`Excluir o plano "${toDelete?.name}"?`}
-        loading={del.isPending}
       />
     </div>
   )

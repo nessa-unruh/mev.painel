@@ -80,7 +80,7 @@ export default function App() {
                 <Route path="/crm/:id" element={<LeadDetalhe />} />
                 <Route path="/assinaturas" element={<AssinaturasDashboard />} />
                 <Route path="/assinaturas/lista" element={<AssinaturasLista />} />
-                <Route path="/assinaturas/planos/novo" element={<PlanoForm />} />
+                <Route path="/assinaturas/planos/novo" element={<Navigate to="/assinaturas/planos" replace />} />
                 <Route path="/assinaturas/planos/:id/editar" element={<PlanoForm />} />
                 <Route path="/assinaturas/planos" element={<Planos />} />
                 <Route path="/assinaturas/permissoes" element={<PlanosPermissoes />} />
