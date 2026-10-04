@@ -39,12 +39,11 @@ export default function Planos() {
     {
       key: 'annual_price',
       header: 'Assinatura anual',
-      render: (r) => r.annual_enabled && r.annual_price_cents != null ? (
+      render: (r) => r.annual_price_cents != null ? (
         <div className="flex flex-col">
           <span>{fmtCurrency(r.annual_price_cents)} / ano</span>
           <span className="text-caption text-text-secondary">
             12x {fmtCurrency(Math.round(r.annual_price_cents / 12))}
-            {r.annual_discount_percent != null ? ` · ${String(r.annual_discount_percent).replace('.', ',')}% desc.` : ''}
           </span>
         </div>
       ) : '—',

@@ -91,17 +91,6 @@ const BILLING_OPTIONS = [
   { value: 'annual', label: 'Anual' },
 ]
 
-const ANNUAL_PRICING_OPTIONS = [
-  { value: 'fixed', label: 'Valor anual' },
-  { value: 'discount', label: 'Percentual de desconto' },
-]
-
-function parseDecimal(value: string) {
-  const normalized = value.trim().replace(/\s/g, '')
-  const parsed = Number(normalized.includes(',') ? normalized.replace(/\./g, '').replace(',', '.') : normalized)
-  return Number.isFinite(parsed) ? parsed : 0
-}
-
 function centsToInput(cents: number) {
   return (cents / 100).toFixed(2).replace('.', ',')
 }
@@ -113,10 +102,6 @@ const EMPTY = {
   image_url: '',
   price: '',
   billing_period: 'monthly',
-  annual_enabled: false,
-  annual_pricing_mode: 'fixed',
-  annual_price: '',
-  annual_discount_percent: '',
   active: true,
   features: defaultFeatureItems(),
 }
@@ -149,10 +134,6 @@ export default function PlanoForm() {
         image_url: plan.image_url ?? '',
         price: centsToInput(plan.price_cents),
         billing_period: plan.billing_period,
-        annual_enabled: !!plan.annual_enabled,
-        annual_pricing_mode: plan.annual_pricing_mode === 'discount' ? 'discount' : 'fixed',
-        annual_price: plan.annual_price_cents != null ? centsToInput(plan.annual_price_cents) : '',
-        annual_discount_percent: plan.annual_discount_percent != null ? String(plan.annual_discount_percent).replace('.', ',') : '',
         active: plan.active,
         features: featuresFromPlan(plan),
       })
@@ -197,12 +178,6 @@ export default function PlanoForm() {
   async function save() {
     setSaving(true)
 
-    if (!isNew && form.annual_enabled && plan?.annual_price_cents == null) {
-      setSaving(false)
-      toast('error', 'Este plano não possui um valor anual fixo configurado')
-      return
-    }
-
     const features = form.features
       .map((feature, index) => ({
         key: feature.key.trim() || slugifyFeatureKey(feature.label || `item_${index + 1}`),
@@ -213,10 +188,8 @@ export default function PlanoForm() {
     const permissions = Object.fromEntries(features.map((feature) => [feature.key, feature.enabled]))
 
     const editablePayload = {
-      slug: form.slug || plan?.slug || form.name.toLowerCase().replace(/\s+/g, '-'),
       description: form.description || null,
       image_url: form.image_url || null,
-      annual_enabled: form.annual_enabled,
       active: form.active,
       permissions,
       features,
@@ -240,17 +213,8 @@ export default function PlanoForm() {
     navigate('/assinaturas/planos')
   }
 
-  const priceCents = Math.round(parseDecimal(form.price) * 100)
-  const annualDiscount = parseDecimal(form.annual_discount_percent)
-  const annualPriceCents = !form.annual_enabled
-    ? null
-    : form.annual_pricing_mode === 'discount'
-      ? Math.max(0, Math.round(priceCents * 12 * (1 - annualDiscount / 100)))
-      : Math.round(parseDecimal(form.annual_price) * 100)
+  const annualPriceCents = plan?.annual_price_cents ?? null
   const annualInstallmentCents = annualPriceCents == null ? null : Math.round(annualPriceCents / 12)
-  const annualEffectiveDiscount = form.annual_enabled && annualPriceCents != null && priceCents > 0
-    ? Math.max(0, 100 - (annualPriceCents / (priceCents * 12)) * 100)
-    : null
 
   const title = isNew ? 'Novo plano' : 'Editar plano'
 
@@ -267,7 +231,7 @@ export default function PlanoForm() {
 
       {!isNew && (
         <div className="rounded-md border border-amber-200 bg-amber-50 p-3 text-small text-amber-800">
-          Nome, periodicidade e valores mensal/anual são fixos pela integração de pagamento. Os demais campos podem ser editados.
+          Nome, slug, periodicidade e valores mensal/anual são fixos pela integração de pagamento. Os demais campos podem ser editados.
         </div>
       )}
 
@@ -284,6 +248,8 @@ export default function PlanoForm() {
           placeholder="gerado automaticamente se vazio"
           value={form.slug}
           onChange={(e) => setForm({ ...form, slug: e.target.value })}
+          disabled={!isNew}
+          hint={!isNew ? 'Slug fixo pela integração de pagamento' : undefined}
         />
         <Textarea
           label="Descrição"
@@ -326,65 +292,24 @@ export default function PlanoForm() {
         </div>
 
         <div className="flex flex-col gap-3 rounded-md border border-border bg-background p-3">
-          <Checkbox
-            label="Oferecer assinatura anual"
-            checked={form.annual_enabled}
-            onChange={(e) => setForm({ ...form, annual_enabled: e.target.checked })}
-          />
-
-          {form.annual_enabled && (
-            <>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <Select
-                  label="Definir valor anual por"
-                  value={form.annual_pricing_mode}
-                  onChange={(e) => setForm({ ...form, annual_pricing_mode: e.target.value })}
-                  options={ANNUAL_PRICING_OPTIONS}
-                  disabled={!isNew}
-                />
-                {form.annual_pricing_mode === 'fixed' ? (
-                  <Input
-                    label="Valor anual (R$)"
-                    placeholder="299,00"
-                    value={form.annual_price}
-                    onChange={(e) => setForm({ ...form, annual_price: e.target.value })}
-                    disabled={!isNew}
-                    hint={!isNew ? 'Valor fixo' : undefined}
-                  />
-                ) : (
-                  <Input
-                    label="Desconto anual (%)"
-                    placeholder="10"
-                    value={form.annual_discount_percent}
-                    onChange={(e) => setForm({ ...form, annual_discount_percent: e.target.value })}
-                    disabled={!isNew}
-                    hint={!isNew ? 'Valor fixo' : undefined}
-                  />
-                )}
-              </div>
-
-              <div className="grid gap-3 rounded-md border border-border bg-surface p-3 sm:grid-cols-3">
-                <div>
-                  <span className="block text-small text-text-secondary">Valor anual</span>
-                  <strong className="text-body text-text-primary">
-                    {annualPriceCents == null ? '—' : fmtCurrency(annualPriceCents)}
-                  </strong>
-                </div>
-                <div>
-                  <span className="block text-small text-text-secondary">Em 12x</span>
-                  <strong className="text-body text-text-primary">
-                    {annualInstallmentCents == null ? '—' : fmtCurrency(annualInstallmentCents)}
-                  </strong>
-                </div>
-                <div>
-                  <span className="block text-small text-text-secondary">Desconto</span>
-                  <strong className="text-body text-text-primary">
-                    {annualEffectiveDiscount == null ? '—' : `${annualEffectiveDiscount.toFixed(1).replace('.', ',')}%`}
-                  </strong>
-                </div>
-              </div>
-            </>
-          )}
+          <div>
+            <span className="text-small font-medium text-text-primary">Assinatura anual</span>
+            <p className="text-caption text-text-secondary">Valor fixo definido pela integração de pagamento.</p>
+          </div>
+          <div className="grid gap-3 rounded-md border border-border bg-surface p-3 sm:grid-cols-2">
+            <div>
+              <span className="block text-small text-text-secondary">Valor anual</span>
+              <strong className="text-body text-text-primary">
+                {annualPriceCents == null ? '—' : fmtCurrency(annualPriceCents)}
+              </strong>
+            </div>
+            <div>
+              <span className="block text-small text-text-secondary">Em 12x</span>
+              <strong className="text-body text-text-primary">
+                {annualInstallmentCents == null ? '—' : fmtCurrency(annualInstallmentCents)}
+              </strong>
+            </div>
+          </div>
         </div>
 
         <div className="flex flex-col gap-3">
