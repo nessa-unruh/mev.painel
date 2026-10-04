@@ -50,6 +50,7 @@ export default function UsuarioDetalhe() {
   const [historyFilter, setHistoryFilter] = useState('30')
   const [changePlan, setChangePlan] = useState(false)
   const [selectedPlanId, setSelectedPlanId] = useState('')
+  const [deactivateOpen, setDeactivateOpen] = useState(false)
 
   useEffect(() => {
     const t = searchParams.get('tab')
@@ -69,10 +70,31 @@ export default function UsuarioDetalhe() {
   const { data: subscription } = useQuery({
     queryKey: ['subscription-user', id],
     queryFn: async () => {
-      const { data } = await supabase.from('subscriptions').select('*').eq('user_id', id).order('created_at', { ascending: false }).maybeSingle()
-      return data as Subscription | null
+      const { data } = await supabase
+        .from('subscriptions')
+        .select('*')
+        .eq('user_id', id)
+        .order('updated_at', { ascending: false })
+        .order('created_at', { ascending: false })
+      const rows = (data ?? []) as Subscription[]
+      return rows.find((s) => s.status?.toLowerCase() === 'active') ?? rows[0] ?? null
     },
   })
+
+  useEffect(() => {
+    const channel = supabase
+      .channel(`subscription-user-${id}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'subscriptions', filter: `user_id=eq.${id}` }, () => {
+        qc.invalidateQueries({ queryKey: ['subscription-user', id] })
+        qc.invalidateQueries({ queryKey: ['subscriptions'] })
+        qc.invalidateQueries({ queryKey: ['usuarios'] })
+      })
+      .subscribe()
+
+    return () => {
+      void supabase.removeChannel(channel)
+    }
+  }, [id, qc])
 
   useEffect(() => {
     if (changePlan) setSelectedPlanId(subscription?.plan_id ?? '')
@@ -205,8 +227,13 @@ export default function UsuarioDetalhe() {
       const selected = plans.find((p) => p.id === planId)
       if (!selected) throw new Error('Plano não encontrado')
       if (subscription?.id) {
-        const { error } = await supabase.from('subscriptions').update({ plan_id: planId, plan: selected.name }).eq('id', subscription.id)
+        const { data, error } = await supabase
+          .from('subscriptions')
+          .update({ plan_id: planId, plan: selected.name, updated_at: new Date().toISOString() })
+          .eq('id', subscription.id)
+          .select('id')
         if (error) throw error
+        if (!data?.length) throw new Error('Assinatura não atualizada. Verifique as permissões de administrador no Supabase.')
         await logActivity('subscriptions', subscription.id, 'update', { plan_id: planId })
       } else {
         const { data, error } = await supabase.from('subscriptions').insert({
@@ -222,7 +249,35 @@ export default function UsuarioDetalhe() {
         await logActivity('subscriptions', data.id, 'create', { plan_id: planId })
       }
     },
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['subscription-user', id] }); setChangePlan(false); toast('success', 'Assinatura salva') },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['subscription-user', id] })
+      qc.invalidateQueries({ queryKey: ['subscriptions'] })
+      qc.invalidateQueries({ queryKey: ['usuarios'] })
+      setChangePlan(false)
+      toast('success', 'Assinatura salva')
+    },
+    onError: (e) => toast('error', `Erro: ${e.message}`),
+  })
+
+  const deactivateSubscription = useMutation({
+    mutationFn: async () => {
+      if (!subscription?.id) throw new Error('Assinatura não encontrada')
+      const { data, error } = await supabase
+        .from('subscriptions')
+        .update({ status: 'canceled', auto_renew: false, updated_at: new Date().toISOString() })
+        .eq('id', subscription.id)
+        .select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('Assinatura não desativada. Verifique as permissões de administrador no Supabase.')
+      await logActivity('subscriptions', subscription.id, 'update', { status: 'canceled', auto_renew: false })
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['subscription-user', id] })
+      qc.invalidateQueries({ queryKey: ['subscriptions'] })
+      qc.invalidateQueries({ queryKey: ['usuarios'] })
+      setDeactivateOpen(false)
+      toast('success', 'Assinatura desativada')
+    },
     onError: (e) => toast('error', `Erro: ${e.message}`),
   })
 
@@ -405,11 +460,15 @@ export default function UsuarioDetalhe() {
                   <div>
                     <h2 className="text-h3 font-display">{planName}</h2>
                     <p className="text-small text-text-secondary">{subscription ? `Status: ${subscription.status}` : 'Sem assinatura ativa'}</p>
+                    {subscription?.store && <p className="text-caption text-text-secondary">Origem: {subscription.store}</p>}
                   </div>
                 </div>
                 <div className="flex gap-2">
                   <Badge status={subscription?.status ?? 'inactive'} />
                   <Button className="text-caption py-1 px-2" onClick={() => setChangePlan(true)} variant="secondary">{subscription ? 'Alterar plano' : 'Vincular plano'}</Button>
+                  {subscription && !['canceled', 'expired'].includes(subscription.status?.toLowerCase() ?? '') && (
+                    <Button className="text-caption py-1 px-2" variant="danger" onClick={() => setDeactivateOpen(true)}>Desativar</Button>
+                  )}
                 </div>
               </div>
             </div>
@@ -625,6 +684,20 @@ export default function UsuarioDetalhe() {
             <Button variant="secondary" onClick={() => setChangePlan(false)}>Cancelar</Button>
             <Button onClick={() => savePlan.mutate(selectedPlanId)} loading={savePlan.isPending} disabled={!selectedPlanId || plans.length === 0}>
               Confirmar
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={deactivateOpen} onClose={() => setDeactivateOpen(false)} title="Desativar assinatura" width="max-w-sm">
+        <div className="flex flex-col gap-3">
+          <p className="text-body text-text-secondary">
+            A assinatura será marcada como cancelada e a renovação automática será desativada.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setDeactivateOpen(false)}>Voltar</Button>
+            <Button variant="danger" onClick={() => deactivateSubscription.mutate()} loading={deactivateSubscription.isPending}>
+              Desativar assinatura
             </Button>
           </div>
         </div>
