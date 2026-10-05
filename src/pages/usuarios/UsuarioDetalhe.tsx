@@ -264,12 +264,12 @@ export default function UsuarioDetalhe() {
       if (!subscription?.id) throw new Error('Assinatura não encontrada')
       const { data, error } = await supabase
         .from('subscriptions')
-        .update({ status: 'canceled', auto_renew: false, updated_at: new Date().toISOString() })
+        .update({ status: 'canceled', auto_renew: false, expires_at: null, updated_at: new Date().toISOString() })
         .eq('id', subscription.id)
         .select('id')
       if (error) throw error
       if (!data?.length) throw new Error('Assinatura não desativada. Verifique as permissões de administrador no Supabase.')
-      await logActivity('subscriptions', subscription.id, 'update', { status: 'canceled', auto_renew: false })
+      await logActivity('subscriptions', subscription.id, 'update', { status: 'canceled', auto_renew: false, expires_at: null })
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['subscription-user', id] })
@@ -692,7 +692,7 @@ export default function UsuarioDetalhe() {
       <Modal open={deactivateOpen} onClose={() => setDeactivateOpen(false)} title="Desativar assinatura" width="max-w-sm">
         <div className="flex flex-col gap-3">
           <p className="text-body text-text-secondary">
-            A assinatura será marcada como cancelada e a renovação automática será desativada.
+            A assinatura será marcada como cancelada, a renovação automática será desativada e a vigência será encerrada.
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setDeactivateOpen(false)}>Voltar</Button>
