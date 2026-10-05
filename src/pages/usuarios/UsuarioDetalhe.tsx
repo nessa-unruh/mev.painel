@@ -227,14 +227,20 @@ export default function UsuarioDetalhe() {
       const selected = plans.find((p) => p.id === planId)
       if (!selected) throw new Error('Plano não encontrado')
       if (subscription?.id) {
+        const inactive = ['canceled', 'expired'].includes(subscription.status?.toLowerCase() ?? '')
         const { data, error } = await supabase
           .from('subscriptions')
-          .update({ plan_id: planId, plan: selected.name, updated_at: new Date().toISOString() })
+          .update({
+            plan_id: planId,
+            plan: selected.name,
+            updated_at: new Date().toISOString(),
+            ...(inactive ? { status: 'active', auto_renew: true, expires_at: computeExpiresAt('active', selected) } : {}),
+          })
           .eq('id', subscription.id)
           .select('id')
         if (error) throw error
         if (!data?.length) throw new Error('Assinatura não atualizada. Verifique as permissões de administrador no Supabase.')
-        await logActivity('subscriptions', subscription.id, 'update', { plan_id: planId })
+        await logActivity('subscriptions', subscription.id, 'update', { plan_id: planId, reactivated: inactive })
       } else {
         const { data, error } = await supabase.from('subscriptions').insert({
           user_id: id,
@@ -314,6 +320,8 @@ export default function UsuarioDetalhe() {
 
   const fullName = profile.full_name ?? '—'
   const planName = plan?.name ?? subscription?.plan ?? '—'
+  const subscriptionInactive = ['canceled', 'expired'].includes(subscription?.status?.toLowerCase() ?? '')
+  const planActionLabel = !subscription ? 'Vincular plano' : subscriptionInactive ? 'Reativar/alterar plano' : 'Alterar plano'
   const isPremium = plan ? plan.price_cents > 0 && !plan.name.toLowerCase().includes('gratuito') : (subscription?.plan?.toLowerCase().includes('premium') ?? false)
   const isAdmin = ['admin', 'superadmin'].includes(profile.role ?? '')
   const tabs = isAdmin ? ['Dados', 'Histórico', 'Atividade', 'Posts'] : TABS
@@ -465,8 +473,8 @@ export default function UsuarioDetalhe() {
                 </div>
                 <div className="flex gap-2">
                   <Badge status={subscription?.status ?? 'inactive'} />
-                  <Button className="text-caption py-1 px-2" onClick={() => setChangePlan(true)} variant="secondary">{subscription ? 'Alterar plano' : 'Vincular plano'}</Button>
-                  {subscription && !['canceled', 'expired'].includes(subscription.status?.toLowerCase() ?? '') && (
+                  <Button className="text-caption py-1 px-2" onClick={() => setChangePlan(true)} variant="secondary">{planActionLabel}</Button>
+                  {subscription && !subscriptionInactive && (
                     <Button className="text-caption py-1 px-2" variant="danger" onClick={() => setDeactivateOpen(true)}>Desativar</Button>
                   )}
                 </div>
@@ -668,8 +676,13 @@ export default function UsuarioDetalhe() {
         )}
       </div>
 
-      <Modal open={changePlan} onClose={() => setChangePlan(false)} title={subscription ? 'Alterar plano' : 'Vincular plano'} width="max-w-sm">
+      <Modal open={changePlan} onClose={() => setChangePlan(false)} title={planActionLabel} width="max-w-sm">
         <div className="flex flex-col gap-3">
+          {subscriptionInactive && (
+            <p className="text-small text-text-secondary">
+              Escolha o plano desejado. Ao confirmar, a assinatura será reativada e uma nova vigência será calculada.
+            </p>
+          )}
           {plans.length === 0 ? (
             <p className="text-text-secondary">Nenhum plano cadastrado.</p>
           ) : (
@@ -683,7 +696,7 @@ export default function UsuarioDetalhe() {
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setChangePlan(false)}>Cancelar</Button>
             <Button onClick={() => savePlan.mutate(selectedPlanId)} loading={savePlan.isPending} disabled={!selectedPlanId || plans.length === 0}>
-              Confirmar
+              {subscriptionInactive ? 'Reativar' : 'Confirmar'}
             </Button>
           </div>
         </div>
