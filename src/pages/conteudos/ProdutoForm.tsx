@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { X, ArrowUp, ArrowDown } from 'lucide-react'
 import { supabase } from '@/lib/supabase'
 import { logActivity } from '@/lib/activityLog'
 import { Input } from '@/components/ui/Input'
@@ -20,6 +21,8 @@ const POSITIONS = [
 
 const EMPTY = { name: '', external_url: '', position: 'inferior', starts_at: '', ends_at: '', active: true }
 
+type Slide = { image_url: string; sort_order: number }
+
 export default function ProdutoForm() {
   const { id } = useParams()
   const isNew = !id || id === 'novo'
@@ -28,7 +31,7 @@ export default function ProdutoForm() {
   const { toast } = useToast()
   const [form, setForm] = useState({ ...EMPTY })
   const [bannerUrl, setBannerUrl] = useState<string | null>(null)
-  const [productImageUrl, setProductImageUrl] = useState<string | null>(null)
+  const [slides, setSlides] = useState<Slide[]>([])
   const [alwaysActive, setAlwaysActive] = useState(false)
   const [saving, setSaving] = useState(false)
 
@@ -55,7 +58,8 @@ export default function ProdutoForm() {
       })
       setAlwaysActive(isAlways)
       setBannerUrl(product.banner_url)
-      setProductImageUrl(product.product_image_url)
+      const loaded = Array.isArray(product.slides) ? [...product.slides].sort((a, b) => a.sort_order - b.sort_order) : []
+      setSlides(loaded.length ? loaded : product.product_image_url ? [{ image_url: product.product_image_url, sort_order: 0 }] : [])
     }
   }, [product])
 
@@ -68,11 +72,13 @@ export default function ProdutoForm() {
     if (!form.name) { toast('error', 'Título obrigatório'); return }
     setSaving(true)
     const { data: { user } } = await supabase.auth.getUser()
+    const sortedSlides = slides.map((s, i) => ({ ...s, sort_order: i }))
     const payload = {
       ...form,
       active: alwaysActive || form.active,
       banner_url: bannerUrl,
-      product_image_url: productImageUrl,
+      product_image_url: sortedSlides[0]?.image_url ?? null,
+      slides: sortedSlides,
       starts_at: alwaysActive ? null : (form.starts_at || null),
       ends_at: alwaysActive ? null : (form.ends_at || null),
       updated_at: new Date().toISOString(),
@@ -86,6 +92,26 @@ export default function ProdutoForm() {
     toast('success', 'Produto salvo')
     qc.invalidateQueries({ queryKey: ['products'] })
     navigate('/conteudos/produtos')
+  }
+
+  function addSlide(url: string) {
+    setSlides((prev) => [...prev, { image_url: url, sort_order: prev.length }])
+  }
+
+  function removeSlide(index: number) {
+    setSlides((prev) => prev.filter((_, i) => i !== index).map((s, i) => ({ ...s, sort_order: i })))
+  }
+
+  function moveSlide(index: number, dir: -1 | 1) {
+    setSlides((prev) => {
+      const next = [...prev]
+      const target = index + dir
+      if (target < 0 || target >= next.length) return prev
+      const temp = next[index]
+      next[index] = next[target]
+      next[target] = temp
+      return next.map((s, i) => ({ ...s, sort_order: i }))
+    })
   }
 
   return (
@@ -105,8 +131,53 @@ export default function ProdutoForm() {
           <span className="text-caption text-text-secondary">{coverHint}</span>
         </div>
 
-        <div className="flex flex-col gap-1">
-          <FileUpload bucket="banners-images" label="Imagem do banner completo" value={productImageUrl} onUploaded={setProductImageUrl} />
+        <div className="rounded-md border border-border bg-background p-3 flex flex-col gap-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-small font-medium text-text-primary">Imagens do produto</span>
+            <span className="text-caption text-text-secondary">Suba uma ou mais imagens para o carrossel do produto.</span>
+          </div>
+          {slides.length > 0 && (
+            <div className="flex flex-col gap-2">
+              {slides.map((slide, index) => (
+                <div key={`${slide.image_url}-${index}`} className="flex items-center gap-2 rounded-md border border-border bg-surface p-2">
+                  <img src={slide.image_url} alt="" className="h-14 w-14 rounded-md object-cover" />
+                  <span className="flex-1 truncate text-body text-text-primary">Imagem {index + 1}</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => moveSlide(index, -1)}
+                      disabled={index === 0}
+                      className="rounded-md p-1.5 text-text-secondary hover:bg-background disabled:opacity-40"
+                    >
+                      <ArrowUp size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => moveSlide(index, 1)}
+                      disabled={index === slides.length - 1}
+                      className="rounded-md p-1.5 text-text-secondary hover:bg-background disabled:opacity-40"
+                    >
+                      <ArrowDown size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeSlide(index)}
+                      className="rounded-md p-1.5 text-red-600 hover:bg-red-50"
+                    >
+                      <X size={14} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <FileUpload
+            bucket="banners-images"
+            label="Selecionar imagens"
+            value={null}
+            multiple
+            onUploaded={addSlide}
+          />
           <span className="text-caption text-text-secondary">Tamanho recomendado: 1080 × 2400 px — proporção 9:20</span>
         </div>
 

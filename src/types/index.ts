@@ -115,6 +115,7 @@ export interface Product {
   name: string
   banner_url: string | null
   product_image_url: string | null
+  slides: { image_url: string; sort_order: number }[] | null
   external_url: string | null
   active: boolean
   sort_order: number | null
